@@ -1,0 +1,202 @@
+return function(Tabs, Library, Services)
+    local RunService = Services.RunService
+    local Players = Services.Players
+    local LocalPlayer = Services.LocalPlayer
+    
+    local Radar = {
+        enabled = false,
+        size = 200,
+        clamp = true,
+        position = Vector2.new(100, 100),
+        radarCircle = nil,
+        radarCenter = nil,
+        playerDots = {},
+        conn = nil
+    }
+    
+    -- Создание элементов
+    Radar.Create = function()
+        if Radar.radarCircle then return end
+        
+        Radar.radarCircle = Drawing.new("Circle")
+        Radar.radarCircle.Radius = Radar.size / 2
+        Radar.radarCircle.Thickness = 2
+        Radar.radarCircle.Color = Color3.fromRGB(255, 255, 255)
+        Radar.radarCircle.Transparency = 0.8
+        Radar.radarCircle.Filled = false
+        Radar.radarCircle.Visible = false
+        
+        Radar.radarCenter = Drawing.new("Circle")
+        Radar.radarCenter.Radius = 4
+        Radar.radarCenter.Thickness = 2
+        Radar.radarCenter.Color = Color3.fromRGB(255, 0, 0)
+        Radar.radarCenter.Transparency = 1
+        Radar.radarCenter.Filled = true
+        Radar.radarCenter.Visible = false
+    end
+    
+    -- Очистка
+    Radar.CleanupDots = function()
+        for plr, dot in pairs(Radar.playerDots) do
+            if dot and dot.Remove then
+                dot:Remove()
+            end
+        end
+        Radar.playerDots = {}
+    end
+    
+    -- Обновление
+    Radar.Update = function()
+        if not Radar.enabled then return end
+        
+        Radar.Create()
+        
+        local lpChar = LocalPlayer.Character
+        if not lpChar then return end
+        local lpHRP = lpChar:FindFirstChild("HumanoidRootPart")
+        if not lpHRP then return end
+        
+        local center = Radar.position + Vector2.new(Radar.size / 2, Radar.size / 2)
+        
+        Radar.radarCircle.Position = center
+        Radar.radarCircle.Visible = true
+        Radar.radarCenter.Position = center
+        Radar.radarCenter.Visible = true
+        
+        -- Обновляем точки игроков
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LocalPlayer then continue end
+            
+            local char = plr.Character
+            if not char then
+                if Radar.playerDots[plr] then
+                    Radar.playerDots[plr].Visible = false
+                end
+                continue
+            end
+            
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if not hrp then continue end
+            
+            local dir = (hrp.Position - lpHRP.Position)
+            local dist = dir.Magnitude
+            
+            if Radar.clamp and dist > Radar.size / 2 then
+                dir = dir.Unit * (Radar.size / 2)
+            end
+            
+            local screenPos = center + Vector2.new(dir.X, -dir.Z) * (Radar.size / 2 / 100)
+            
+            if not Radar.playerDots[plr] then
+                Radar.playerDots[plr] = Drawing.new("Circle")
+                Radar.playerDots[plr].Radius = 5
+                Radar.playerDots[plr].Thickness = 1
+                Radar.playerDots[plr].Filled = true
+            end
+            
+            local dot = Radar.playerDots[plr]
+            dot.Position = screenPos - Vector2.new(5, 5)
+            
+            if plr.Team and LocalPlayer.Team then
+                dot.Color = (plr.Team == LocalPlayer.Team) 
+                    and Color3.fromRGB(0, 255, 0) 
+                    or Color3.fromRGB(255, 0, 0)
+            else
+                dot.Color = Color3.fromRGB(255, 0, 0)
+            end
+            
+            dot.Visible = true
+        end
+    end
+    
+    -- Отключение
+    Radar.Disable = function()
+        Radar.enabled = false
+        if Radar.conn then
+            Radar.conn:Disconnect()
+            Radar.conn = nil
+        end
+        if Radar.radarCircle then 
+            Radar.radarCircle.Visible = false 
+        end
+        if Radar.radarCenter then 
+            Radar.radarCenter.Visible = false 
+        end
+        Radar.CleanupDots()
+    end
+    
+    -- Добавление в интерфейс
+    local VisualsGroup = Tabs.Visuals:AddLeftGroupbox('Radar')
+    
+    VisualsGroup:AddToggle('RadarToggle', {
+        Text = 'Radar',
+        Default = false,
+        Callback = function(state)
+            Radar.enabled = state
+            if state then
+                if not Radar.conn then
+                    Radar.conn = RunService.Heartbeat:Connect(function()
+                        Radar.Update()
+                    end)
+                end
+            else
+                Radar.Disable()
+            end
+        end
+    })
+    
+    VisualsGroup:AddSlider('RadarSize', {
+        Text = 'Radar Size',
+        Min = 100,
+        Max = 400,
+        Default = 200,
+        Rounding = 0,
+        Callback = function(value)
+            Radar.size = value
+            if Radar.radarCircle then 
+                Radar.radarCircle.Radius = value / 2 
+            end
+        end
+    })
+    
+    VisualsGroup:AddSlider('RadarX', {
+        Text = 'Position X',
+        Min = 50,
+        Max = 1000,
+        Default = 100,
+        Rounding = 0,
+        Callback = function(value)
+            Radar.position = Vector2.new(value, Radar.position.Y)
+        end
+    })
+    
+    VisualsGroup:AddSlider('RadarY', {
+        Text = 'Position Y',
+        Min = 50,
+        Max = 700,
+        Default = 100,
+        Rounding = 0,
+        Callback = function(value)
+            Radar.position = Vector2.new(Radar.position.X, value)
+        end
+    })
+    
+    VisualsGroup:AddToggle('RadarClamp', {
+        Text = 'Clamp Players',
+        Default = true,
+        Callback = function(state)
+            Radar.clamp = state
+        end
+    })
+    
+    -- Функция отключения модуля
+    return {
+        Unload = function()
+            Radar.Disable()
+            if Radar.radarCircle then Radar.radarCircle:Remove() end
+            if Radar.radarCenter then Radar.radarCenter:Remove() end
+            Radar.CleanupDots()
+        end,
+        Radar = Radar
+    }
+end
